@@ -4,3 +4,4 @@
 *.npz binary
 *.pdf binary
 *.png binary
+*.csv -text
