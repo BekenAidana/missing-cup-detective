@@ -8,6 +8,7 @@
 ```bash
 uv sync --locked      # окружение
 uv run jupyter lab    # ноутбук; в редакторе выбрать ядро из .venv
+uv run python eval/search_eval.py   # проверка поиска, модель не нужна
 ```
 
 ## Правила из ТЗ
