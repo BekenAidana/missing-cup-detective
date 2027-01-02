@@ -2,7 +2,8 @@
 
 Запуск:   uv run python eval/model_eval.py run qwen3.5:4b qwen3.5:9b --repeat 5
 Отчёт:    uv run python eval/model_eval.py report
-Для опытной версии 3 добавьте к любой команде --v3.
+Для опытной версии 3 добавьте к любой команде --v3, для поиска версии 3 со старой инструкцией --v3-search,
+для поиска версии 4 или 5 со старой инструкцией --v4 или --v5.
 Ответы дописываются в eval/model_runs.jsonl. Ноутбук не меняется.
 """
 import contextlib
@@ -16,8 +17,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 os.chdir(ROOT)
-V3 = "--v3" in sys.argv
-LOG = Path("eval/model_runs_v3.jsonl" if V3 else "eval/model_runs.jsonl")
+V3 = "--v3" in sys.argv                  # новый поиск и новая инструкция
+V3_SEARCH = "--v3-search" in sys.argv    # только новый поиск
+V4 = "--v4" in sys.argv                  # поиск версии 4, инструкция прежняя
+V5 = "--v5" in sys.argv                  # поиск версии 5, инструкция прежняя
+LOG = Path("eval/model_runs_v5.jsonl" if V5 else "eval/model_runs_v4.jsonl" if V4 else "eval/model_runs_v3.jsonl" if V3 else "eval/model_runs_v3_search.jsonl" if V3_SEARCH else "eval/model_runs.jsonl")
 
 
 def has(pattern):
@@ -72,14 +76,25 @@ def load():
     for name in ("main_question", "challenge", "my_question", "evidence_ref"):   # берём вопросы из ячеек ноутбука
         nb[name] = re.search(rf'^{name} = "([^"]+)"', "\n".join(cells[1:]), re.M).group(1)
     nb["K"] = int(re.search(r"^K = (\d+)", "\n".join(cells[1:]), re.M).group(1))
-    if V3:
+    if V3 or V3_SEARCH:
         sys.path.insert(0, str(ROOT / "eval"))
         import search_v3
         search_v3.tokens = nb["tokens"]
         nb["retrieve_evidence"] = search_v3.retrieve_evidence
+    if V3:
         mark = "\n\nОтвечай на том же языке"
         assert nb["SYSTEM"].count(mark) == 1
         nb["SYSTEM"] = nb["SYSTEM"].replace(mark, search_v3.RULE + mark)
+    if V4:
+        sys.path.insert(0, str(ROOT / "eval"))
+        import search_v4
+        search_v4.tokens = nb["tokens"]
+        nb["retrieve_evidence"] = search_v4.retrieve_evidence
+    if V5:
+        sys.path.insert(0, str(ROOT / "eval"))
+        import search_v5
+        search_v5.tokens = nb["tokens"]
+        nb["retrieve_evidence"] = search_v5.retrieve_evidence
     docs = nb["evening"] + nb["packet"](nb["DATA"] / "noon", nb["NIGHT"], nb["NOON"], 6)
     night = nb["Archive"](nb["evening"], nb["NIGHT"])
     noon = nb["Archive"](docs, nb["NOON"])
