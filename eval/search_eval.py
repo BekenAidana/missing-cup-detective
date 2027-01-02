@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 os.chdir(ROOT)
 sys.path.insert(0, str(ROOT / "eval"))
 import search_v1  # noqa: E402
+import search_v3  # noqa: E402
 
 # Берём код прямо из ноутбука, чтобы проверять именно сданный поиск.
 cells = ["".join(c["source"]) for c in json.loads(Path("detective.ipynb").read_text(encoding="utf-8"))["cells"] if c["cell_type"] == "code"]
@@ -24,6 +25,7 @@ with contextlib.redirect_stdout(io.StringIO()):
         exec(next(c for c in cells[1:] if name in c), nb)
     nb["check_1"]()
 search_v1.search = nb["search"]
+search_v3.tokens = nb["tokens"]
 
 noon_docs = nb["packet"](nb["DATA"] / "noon", nb["NIGHT"], nb["NOON"], 6)
 archives = {"вечер": nb["Archive"](nb["evening"], nb["NIGHT"], nb["quarantine"]),
@@ -32,7 +34,8 @@ sets = json.loads(Path("eval/questions.json").read_text(encoding="utf-8"))
 methods = [("BM25, K = 8", lambda v, q: nb["search"](v, q, k=8)),
            ("Версия 1, K = 6", lambda v, q: search_v1.search_v1(v, q, 6)),
            ("Версия 1, K = 8", lambda v, q: search_v1.search_v1(v, q, 8)),
-           ("Версия 2, K = 8", lambda v, q: nb["retrieve_evidence"](v, q, 8))]
+           ("Версия 2, K = 8", lambda v, q: nb["retrieve_evidence"](v, q, 8)),
+           ("Версия 3, K = 8 (опыт)", lambda v, q: search_v3.retrieve_evidence(v, q, 8))]
 
 print("| Поиск | " + " | ".join(sets) + " |")
 print("|---" * (len(sets) + 1) + "|")
