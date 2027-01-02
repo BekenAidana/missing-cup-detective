@@ -3,7 +3,8 @@
 Запуск:   uv run python eval/model_eval.py run qwen3.5:4b qwen3.5:9b --repeat 5
 Отчёт:    uv run python eval/model_eval.py report
 Для опытной версии 3 добавьте к любой команде --v3, для поиска версии 3 со старой инструкцией --v3-search,
-для поиска версии 4 или 5 со старой инструкцией --v4 или --v5.
+для поиска версии 4 или 5 со старой инструкцией --v4 или --v5,
+для поиска версии 5 с записями по времени --v5-time.
 Ответы дописываются в eval/model_runs.jsonl. Ноутбук не меняется.
 """
 import contextlib
@@ -21,7 +22,8 @@ V3 = "--v3" in sys.argv                  # новый поиск и новая �
 V3_SEARCH = "--v3-search" in sys.argv    # только новый поиск
 V4 = "--v4" in sys.argv                  # поиск версии 4, инструкция прежняя
 V5 = "--v5" in sys.argv                  # поиск версии 5, инструкция прежняя
-LOG = Path("eval/model_runs_v5.jsonl" if V5 else "eval/model_runs_v4.jsonl" if V4 else "eval/model_runs_v3.jsonl" if V3 else "eval/model_runs_v3_search.jsonl" if V3_SEARCH else "eval/model_runs.jsonl")
+V5_TIME = "--v5-time" in sys.argv        # поиск версии 5, блоки по времени, инструкция прежняя
+LOG = Path("eval/model_runs_v5_time.jsonl" if V5_TIME else "eval/model_runs_v5.jsonl" if V5 else "eval/model_runs_v4.jsonl" if V4 else "eval/model_runs_v3.jsonl" if V3 else "eval/model_runs_v3_search.jsonl" if V3_SEARCH else "eval/model_runs.jsonl")
 
 
 def has(pattern):
@@ -90,11 +92,14 @@ def load():
         import search_v4
         search_v4.tokens = nb["tokens"]
         nb["retrieve_evidence"] = search_v4.retrieve_evidence
-    if V5:
+    if V5 or V5_TIME:
         sys.path.insert(0, str(ROOT / "eval"))
         import search_v5
         search_v5.tokens = nb["tokens"]
         nb["retrieve_evidence"] = search_v5.retrieve_evidence
+    if V5_TIME:
+        import order_time
+        nb["retrieve_evidence"] = lambda view, question, k: order_time.by_time(search_v5.retrieve_evidence(view, question, k))
     docs = nb["evening"] + nb["packet"](nb["DATA"] / "noon", nb["NIGHT"], nb["NOON"], 6)
     night = nb["Archive"](nb["evening"], nb["NIGHT"])
     noon = nb["Archive"](docs, nb["NOON"])
