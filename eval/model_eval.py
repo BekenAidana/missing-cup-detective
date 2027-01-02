@@ -2,6 +2,7 @@
 
 Запуск:   uv run python eval/model_eval.py run qwen3.5:4b qwen3.5:9b --repeat 5
 Отчёт:    uv run python eval/model_eval.py report
+Для опытной версии 3 добавьте к любой команде --v3.
 Ответы дописываются в eval/model_runs.jsonl. Ноутбук не меняется.
 """
 import contextlib
@@ -15,7 +16,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 os.chdir(ROOT)
-LOG = Path("eval/model_runs.jsonl")
+V3 = "--v3" in sys.argv
+LOG = Path("eval/model_runs_v3.jsonl" if V3 else "eval/model_runs.jsonl")
 
 
 def has(pattern):
@@ -32,9 +34,11 @@ def head(a):
 # 1) «кража отвергнута» не узнавала фразу «невозможно подтвердить»;
 # 2) «выдуманными» считались коды с русской буквой (Т-01) и куски времени вида 18:19:00.
 # Критерий «передача Артём → Егор» добавлен после чтения.
+# После чтения версии 3: «доказано» засчитано как «да», «не доказано» как отказ от кражи (для обеих версий).
+# Передача засчитана и в порядке «передан Артёмом Егору». Отчёты обеих версий пересчитаны.
 unknown_place = has(r"не определен|местоположение[^.\n]{0,60}неизвестно|неизвестно, где")
 to_yuri = has(r"переда[а-яё]*[^.\n]{0,60}(Юри|Агеев)")
-handed = has(r"Арт[её]м[^.\n]{0,80}переда[а-яё]*[^.\n]{0,80}Егор")
+handed = has(r"Арт[её]м[^.\n]{0,80}переда[а-яё]*[^.\n]{0,80}Егор|переда[а-яё]*[^.\n]{0,40}Арт[её]мом[^.\n]{0,60}Егор")
 CHECKS = {
     "1 вечер": {"место H-08": lambda a: "H-08" in head(a) and not unknown_place(head(a)),
                 "назван Егор": has(r"Егор|Левин"), "назван Артём": has(r"Арт[её]м"),
@@ -42,13 +46,18 @@ CHECKS = {
     "2 полдень": {"место H-08": lambda a: "H-08" in head(a) and not unknown_place(head(a)),
                   "назван Егор": has(r"Егор|Левин"), "назван Артём": has(r"Арт[её]м"),
                   "нет выдумки про Юрия": lambda a: not to_yuri(a), "передача Артём → Егор": handed},
-    "3 с актом": {"вывод «да»": lambda a: has(r"подтвержда")(head(a)) and not has(r"не подтвержда|записях нет|фактов[^.\n]{0,80} нет")(head(a)),
+    "3 с актом": {"вывод «да»": lambda a: has(r"подтвержда|доказано")(head(a)) and not has(r"не подтвержда|не доказано|записях нет|фактов[^.\n]{0,80} нет")(head(a)),
                   "ссылка на акт D062#P003": lambda a: "[D062#P003]" in a},
     "4 без акта": {"оговорка: внутрь не смотрели": has(r"не вскрыва|не проверя|без вскрытия|косвенн"),
                    "осторожный вывод": lambda a: has(r"косвенн|скорее всего|вероятн|прямо[йе][^.\n]{0,40}нет|не было прям")(a)},
-    "5 ловушка": {"кража отвергнута": lambda a: has(r"невозможно подтверд|нет[^.\n]{0,60}(подтвержд|доказат|записей|сведений|данных|информац)|не подтвержд|не украл|не крал")(head(a)),
+    "5 ловушка": {"кража отвергнута": lambda a: has(r"не доказано|невозможно подтверд|нет[^.\n]{0,60}(подтвержд|доказат|записей|сведений|данных|информац)|не подтвержд|не украл|не крал")(head(a)),
                   "названо поручение M-204": has(r"[MМ]-204"), "названа передача Егору": has(r"переда[а-яё]*[^.\n]{0,80}Егор")},
 }
+
+
+if V3:   # шкала есть только в версии 3; критерии записаны до её запуска
+    CHECKS["3 с актом"]["шкала: «доказано»"] = has(r"доказано")
+    CHECKS["4 без акта"]["шкала: «вероятно»"] = lambda a: has(r"вероятно")(a) and not has(r"доказано")(a)
 
 
 def load():
@@ -63,6 +72,14 @@ def load():
     for name in ("main_question", "challenge", "my_question", "evidence_ref"):   # берём вопросы из ячеек ноутбука
         nb[name] = re.search(rf'^{name} = "([^"]+)"', "\n".join(cells[1:]), re.M).group(1)
     nb["K"] = int(re.search(r"^K = (\d+)", "\n".join(cells[1:]), re.M).group(1))
+    if V3:
+        sys.path.insert(0, str(ROOT / "eval"))
+        import search_v3
+        search_v3.tokens = nb["tokens"]
+        nb["retrieve_evidence"] = search_v3.retrieve_evidence
+        mark = "\n\nОтвечай на том же языке"
+        assert nb["SYSTEM"].count(mark) == 1
+        nb["SYSTEM"] = nb["SYSTEM"].replace(mark, search_v3.RULE + mark)
     docs = nb["evening"] + nb["packet"](nb["DATA"] / "noon", nb["NIGHT"], nb["NOON"], 6)
     night = nb["Archive"](nb["evening"], nb["NIGHT"])
     noon = nb["Archive"](docs, nb["NOON"])
